@@ -11,33 +11,34 @@ Foco em performance para ~60k fichas, multi-templates e anexos.
 - Docker + Docker Compose
 
 ## Rodar local (PowerShell + Docker)
+Guia detalhado: `README_EXECUCAO_LOCAL.md`.
+
 1) Copie o arquivo de ambiente:
    Copy-Item .env.example .env
 2) Ajuste no `.env`:
    - SECRET_KEY (obrigatorio)
    - APP_BASE_PATH=/fichas (ou vazio para raiz/subdominio)
 3) Suba os containers:
-   docker compose up -d --build
-4) Rode migrations:
-   docker compose exec app alembic upgrade head
-5) Rode seed (admin + templates):
-   docker compose exec app python scripts/seed_admin_and_templates.py
+   .\scripts\up.ps1
+
+O Compose roda migrations e seed automaticamente por padrao (`RUN_MIGRATIONS=true`, `RUN_SEED=true`).
 
 Acesse:
 - HTTP: http://localhost/fichas (ou / se APP_BASE_PATH vazio)
-- HTTPS (Nginx): https://localhost/fichas
+- HTTPS (Nginx, se ENABLE_HTTPS=true): https://localhost/fichas
 Login: use ADMIN_SEED_EMAIL / ADMIN_SEED_PASSWORD do .env
 
-## Rodar local (sem Docker)
+## Rodar app local com banco no Docker
 ```
-cd app
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -e .
+.\scripts\install-local.ps1
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d db
 $env:DATABASE_URL="postgresql+psycopg://fichas:fichas@localhost:5432/fichas"
-alembic upgrade head
-python scripts/seed_admin_and_templates.py
-uvicorn fichas.main:app --host 0.0.0.0 --port 8080 --reload
+$env:SECRET_KEY="dev-local-secret"
+$env:APP_BASE_PATH="/fichas"
+cd app
+..\.venv\Scripts\python.exe -m alembic upgrade head
+..\.venv\Scripts\python.exe scripts\seed_admin_and_templates.py
+..\.venv\Scripts\python.exe -m uvicorn fichas.main:app --host 0.0.0.0 --port 8080 --reload
 ```
 
 ## Templates a partir de PDFs
@@ -64,7 +65,10 @@ docker compose exec app python scripts/seed_admin_and_templates.py
 ```
 
 ## Tests
-docker compose exec app pytest
+```
+.\scripts\test.ps1
+docker compose exec app pytest -q
+```
 
 ## Hospedagem local com HTTPS
 Veja `README_LOCAL.md` para Nginx + HTTPS e Cloudflare Tunnel.

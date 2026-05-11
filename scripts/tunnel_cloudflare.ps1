@@ -8,8 +8,47 @@ param(
   [int]$Ttl = [int]$env:CLOUDFLARE_TTL,
   [string]$Proxied = $env:CLOUDFLARE_PROXIED,
   [string]$TokenPath = ".secrets\\tunnel_token.txt",
-  [string]$SkipDns = $env:CLOUDFLARE_SKIP_DNS
+  [string]$SkipDns = $env:CLOUDFLARE_SKIP_DNS,
+  [string]$ServiceUrl = $env:CLOUDFLARE_SERVICE_URL
 )
+
+function Import-DotEnv {
+  param([string]$Path = ".env")
+  if (-not (Test-Path $Path)) { return }
+  Get-Content $Path | ForEach-Object {
+    if ($_ -match '^\s*#') { return }
+    if ($_ -match '^\s*([^=]+)=(.*)$') {
+      $name = $matches[1].Trim()
+      $value = $matches[2].Trim()
+      $current = [Environment]::GetEnvironmentVariable($name, "Process")
+      if ($name -and [string]::IsNullOrWhiteSpace($current)) {
+        [Environment]::SetEnvironmentVariable($name, $value, "Process")
+      }
+    }
+  }
+}
+
+Import-DotEnv
+
+if (-not $ApiToken) { $ApiToken = $env:CLOUDFLARE_API_TOKEN }
+if (-not $AccountId) { $AccountId = $env:CLOUDFLARE_ACCOUNT_ID }
+if (-not $ZoneId) { $ZoneId = $env:CLOUDFLARE_ZONE_ID }
+if (-not $ZoneName) { $ZoneName = $env:CLOUDFLARE_ZONE_NAME }
+if (-not $RecordName) { $RecordName = $env:CLOUDFLARE_RECORD_NAME }
+if (-not $TunnelName) { $TunnelName = $env:CLOUDFLARE_TUNNEL_NAME }
+if (-not $Ttl) { $Ttl = [int]$env:CLOUDFLARE_TTL }
+if (-not $Proxied) { $Proxied = $env:CLOUDFLARE_PROXIED }
+if (-not $SkipDns) { $SkipDns = $env:CLOUDFLARE_SKIP_DNS }
+if (-not $ServiceUrl) { $ServiceUrl = $env:CLOUDFLARE_SERVICE_URL }
+
+if (-not $ApiToken -and (Test-Path ".secrets\cloudflare_api_token.txt")) {
+  $ApiToken = (Get-Content ".secrets\cloudflare_api_token.txt" -Raw).Trim()
+}
+
+if ($ApiToken -match '^[0-9a-fA-F]{32}$') {
+  Write-Error "CLOUDFLARE_API_TOKEN parece ser o ID do token, nao o segredo do token. Rode scripts\set-cloudflare-token.ps1 com o valor secreto exibido ao criar/regenerar o token."
+  exit 1
+}
 
 function ConvertTo-Bool {
   param([string]$Value, [bool]$Default = $false)
@@ -32,6 +71,7 @@ if (-not $AccountId) { Write-Error "CLOUDFLARE_ACCOUNT_ID obrigatorio."; exit 1 
 if (-not $RecordName) { Write-Error "CLOUDFLARE_RECORD_NAME obrigatorio."; exit 1 }
 if (-not $TunnelName) { $TunnelName = "engenhodigitalweb-lab" }
 if (-not $Ttl) { $Ttl = 120 }
+if (-not $ServiceUrl) { $ServiceUrl = "http://nginx:80" }
 
 $recordNameFull = $RecordName
 if ($RecordName -notmatch "\.") {
@@ -46,6 +86,56 @@ $headers = @{
   "Content-Type" = "application/json"
 }
 $base = "https://api.cloudflare.com/client/v4"
+
+function Get-CloudflareErrorMessage {
+  param([System.Management.Automation.ErrorRecord]$ErrorRecord)
+
+  try {
+    $stream = $ErrorRecord.Exception.Response.GetResponseStream()
+    if ($stream) {
+      $reader = New-Object IO.StreamReader($stream)
+      $body = $reader.ReadToEnd()
+      if ($body) { return $body }
+    }
+  } catch {}
+
+  return $ErrorRecord.Exception.Message
+}
+
+$tokenVerified = $false
+$verifyErrors = @()
+foreach ($verifyUri in @("$base/accounts/$AccountId/tokens/verify", "$base/user/tokens/verify")) {
+  try {
+    $verify = Invoke-RestMethod -Method Get -Uri $verifyUri -Headers $headers
+    if ($verify.success) {
+      $tokenVerified = $true
+      break
+    }
+  } catch {
+    $verifyErrors += (Get-CloudflareErrorMessage $_)
+  }
+}
+
+if (-not $tokenVerified) {
+  Write-Error "Token Cloudflare nao autenticou. Detalhe: $($verifyErrors -join ' | ')"
+  exit 1
+}
+
+try {
+  Invoke-RestMethod -Method Get -Uri "$base/accounts/$AccountId/cfd_tunnel?per_page=1" -Headers $headers | Out-Null
+} catch {
+  Write-Error "Token Cloudflare autenticou, mas nao tem permissao efetiva para Cloudflare Tunnel na conta $AccountId. No painel, use um token com Cloudflare Tunnel Write para a conta. Detalhe: $(Get-CloudflareErrorMessage $_)"
+  exit 1
+}
+
+if (-not $skipDnsBool) {
+  try {
+    Invoke-RestMethod -Method Get -Uri "$base/zones/$ZoneId/dns_records?per_page=1" -Headers $headers | Out-Null
+  } catch {
+    Write-Error "Token Cloudflare autenticou, mas nao tem permissao efetiva para DNS da zona $ZoneId. No painel, use DNS Read e DNS Write para a zona raphaelhendrigo.com.br. Detalhe: $(Get-CloudflareErrorMessage $_)"
+    exit 1
+  }
+}
 
 $list = Invoke-RestMethod -Method Get -Uri "$base/accounts/$AccountId/cfd_tunnel?name=$TunnelName" -Headers $headers
 if (-not $list.success) {
@@ -95,6 +185,28 @@ if ($tokenDir) {
 $token | Set-Content -Path $TokenPath -NoNewline -Encoding ascii
 
 $cnameContent = "$tunnelId.cfargotunnel.com"
+
+$configPayload = @{
+  config = @{
+    ingress = @(
+      @{
+        hostname = $recordNameFull
+        service = $ServiceUrl
+        originRequest = @{}
+      },
+      @{
+        service = "http_status:404"
+      }
+    )
+  }
+} | ConvertTo-Json -Depth 10
+
+$configResp = Invoke-RestMethod -Method Put -Uri "$base/accounts/$AccountId/cfd_tunnel/$tunnelId/configurations" -Headers $headers -Body $configPayload
+if (-not $configResp.success) {
+  Write-Error "Falha ao configurar ingress do tunnel: $($configResp.errors | ConvertTo-Json -Depth 5)"
+  exit 1
+}
+Write-Host "Ingress configurado: $recordNameFull -> $ServiceUrl"
 
 if (-not $skipDnsBool) {
   if (-not $ZoneId) { Write-Error "CLOUDFLARE_ZONE_ID obrigatorio."; exit 1 }

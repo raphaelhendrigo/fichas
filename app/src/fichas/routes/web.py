@@ -54,7 +54,16 @@ from fichas.storage import get_storage_backend
 
 router = APIRouter()
 
-templates = Jinja2Templates(directory=str(Path(__file__).resolve().parents[1] / "templates"))
+
+class AppTemplates(Jinja2Templates):
+    def TemplateResponse(self, name: str, context: dict[str, Any], status_code: int = 200, **kwargs):
+        request = context.get("request")
+        if request is None:
+            raise RuntimeError("Template context must include request")
+        return super().TemplateResponse(request, name, context, status_code=status_code, **kwargs)
+
+
+templates = AppTemplates(directory=str(Path(__file__).resolve().parents[1] / "templates"))
 
 
 def format_date(value):
@@ -136,6 +145,18 @@ def build_pagination(page: int, page_size: int, total: int) -> dict[str, int | b
         "start": start,
         "end": end,
     }
+
+
+def query_int(request: Request, name: str, default: int, minimum: int = 1, maximum: int | None = None) -> int:
+    raw = request.query_params.get(name)
+    try:
+        value = int(raw) if raw not in (None, "") else default
+    except ValueError:
+        value = default
+    value = max(minimum, value)
+    if maximum is not None:
+        value = min(value, maximum)
+    return value
 
 
 def get_or_create_manual_template(db: Session, user) -> FichaTemplate:
@@ -223,8 +244,8 @@ def processos_list(request: Request, db: Session = Depends(get_db)):
     if isinstance(user, RedirectResponse):
         return user
 
-    page = int(request.query_params.get("page", "1"))
-    page_size = int(request.query_params.get("page_size", settings.PAGINATION_PAGE_SIZE))
+    page = query_int(request, "page", 1)
+    page_size = query_int(request, "page_size", settings.PAGINATION_PAGE_SIZE, maximum=settings.PAGINATION_MAX_PAGE_SIZE)
     filters = {
         "numero": request.query_params.get("numero"),
         "ano": request.query_params.get("ano"),
@@ -337,8 +358,8 @@ def fichas_list(request: Request, db: Session = Depends(get_db)):
     if isinstance(user, RedirectResponse):
         return user
 
-    page = int(request.query_params.get("page", "1"))
-    page_size = int(request.query_params.get("page_size", settings.PAGINATION_PAGE_SIZE))
+    page = query_int(request, "page", 1)
+    page_size = query_int(request, "page_size", settings.PAGINATION_PAGE_SIZE, maximum=settings.PAGINATION_MAX_PAGE_SIZE)
     data_inicio_raw = request.query_params.get("data_inicio")
     data_fim_raw = request.query_params.get("data_fim")
     filters = {

@@ -6,11 +6,12 @@ import re
 from typing import Any, Mapping
 
 from sqlalchemy import func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from fichas.audit import log_action, model_to_dict
 from fichas.models import Ficha, FichaTemplate, Process
 from fichas.schemas import TemplateField, TemplateSchema, flatten_template_fields
+from fichas.settings import settings
 
 
 def _normalize_json(value: Any) -> Any:
@@ -106,6 +107,8 @@ def parse_extras(form: Mapping[str, Any], schema: TemplateSchema) -> tuple[dict[
 
 
 def list_fichas(db: Session, filters: dict[str, Any], page: int, page_size: int) -> tuple[list[Ficha], int]:
+    page = max(1, int(page or 1))
+    page_size = min(max(1, int(page_size or settings.PAGINATION_PAGE_SIZE)), settings.PAGINATION_MAX_PAGE_SIZE)
     query = select(Ficha).join(Process).join(FichaTemplate)
 
     query_text = filters.get("q")
@@ -160,9 +163,15 @@ def list_fichas(db: Session, filters: dict[str, Any], page: int, page_size: int)
     if data_fim:
         query = query.where(Process.data <= data_fim)
 
-    total = db.execute(select(func.count()).select_from(query.subquery())).scalar_one()
+    total_query = query.with_only_columns(Ficha.id).order_by(None).subquery()
+    total = db.execute(select(func.count()).select_from(total_query)).scalar_one()
     items = (
-        db.execute(query.order_by(Ficha.created_at.desc()).offset((page - 1) * page_size).limit(page_size))
+        db.execute(
+            query.options(selectinload(Ficha.process), selectinload(Ficha.template))
+            .order_by(Ficha.created_at.desc())
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+        )
         .scalars()
         .all()
     )
@@ -170,7 +179,14 @@ def list_fichas(db: Session, filters: dict[str, Any], page: int, page_size: int)
 
 
 def get_ficha(db: Session, ficha_id):
-    return db.execute(select(Ficha).where(Ficha.id == ficha_id)).scalar_one_or_none()
+    return (
+        db.execute(
+            select(Ficha)
+            .options(selectinload(Ficha.process), selectinload(Ficha.template), selectinload(Ficha.attachments))
+            .where(Ficha.id == ficha_id)
+        )
+        .scalar_one_or_none()
+    )
 
 
 def create_ficha(

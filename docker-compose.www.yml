@@ -1,0 +1,12 @@
+services:
+  app:
+    environment:
+      APP_ENV: production
+      APP_BASE_PATH: ""
+      COOKIE_SECURE: "true"
+
+  nginx:
+    environment:
+      SERVER_NAME: www.raphaelhendrigo.com.br
+      APP_BASE_PATH: /
+      ENABLE_HTTPS: "false"

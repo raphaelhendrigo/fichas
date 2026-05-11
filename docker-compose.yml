@@ -25,9 +25,17 @@ services:
     build:
       context: .
     restart: always
-    env_file: .env
+    env_file:
+      - path: .env
+        required: false
     environment:
       PORT: ${PORT:-8080}
+      RUN_MIGRATIONS: ${RUN_MIGRATIONS:-true}
+      RUN_SEED: ${RUN_SEED:-true}
+    command: >
+      sh -c "if [ \"${RUN_MIGRATIONS:-true}\" = \"true\" ] || [ \"${RUN_MIGRATIONS:-true}\" = \"1\" ]; then alembic upgrade head; fi;
+      if [ \"${RUN_SEED:-true}\" = \"true\" ] || [ \"${RUN_SEED:-true}\" = \"1\" ]; then python scripts/seed_admin_and_templates.py; fi;
+      exec uvicorn fichas.main:app --host 0.0.0.0 --port ${PORT:-8080}"
     volumes:
       - ./data:/app/data
       - ./templates_draft:/app/templates_draft
@@ -38,7 +46,7 @@ services:
       test:
         [
           "CMD-SHELL",
-          "python -c \"import os,sys,httpx; port=os.getenv('PORT','8080'); url=f'http://localhost:{port}/login'; sys.exit(0) if httpx.get(url, timeout=5).status_code < 500 else sys.exit(1)\"",
+          "python -c \"import os,sys,httpx; port=os.getenv('PORT','8080'); url=f'http://localhost:{port}/healthz'; sys.exit(0) if httpx.get(url, timeout=5).status_code == 200 else sys.exit(1)\"",
         ]
       interval: 10s
       timeout: 5s

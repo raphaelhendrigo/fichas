@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from fichas.audit import log_action, model_to_dict
 from fichas.models import Process
+from fichas.settings import settings
 
 
 def list_processes(
@@ -15,6 +16,8 @@ def list_processes(
     page: int,
     page_size: int,
 ) -> tuple[list[Process], int]:
+    page = max(1, int(page or 1))
+    page_size = min(max(1, int(page_size or settings.PAGINATION_PAGE_SIZE)), settings.PAGINATION_MAX_PAGE_SIZE)
     query = select(Process)
 
     numero = filters.get("numero")
@@ -34,7 +37,8 @@ def list_processes(
     if assunto:
         query = query.where(Process.assunto.ilike(f"%{assunto}%"))
 
-    total = db.execute(select(func.count()).select_from(query.subquery())).scalar_one()
+    total_query = query.with_only_columns(Process.id).order_by(None).subquery()
+    total = db.execute(select(func.count()).select_from(total_query)).scalar_one()
     items = (
         db.execute(
             query.order_by(Process.created_at.desc()).offset((page - 1) * page_size).limit(page_size)

@@ -15,9 +15,12 @@ venv/
 htmlcov/
 dist/
 build/
+.deploy/
 *.egg-info/
 data/
 .secrets/
+.cloudflared/
+Relatórios/
 certs/*
 !certs/.gitkeep
 certbot/www/*

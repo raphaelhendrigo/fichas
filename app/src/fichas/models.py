@@ -174,7 +174,33 @@ Index("ix_processes_tc_numero", Process.tc_numero)
 Index("ix_processes_ano", Process.ano)
 Index("ix_processes_interessado", Process.interessado)
 Index("ix_processes_assunto", Process.assunto)
+Index("ix_processes_created_at", Process.created_at)
+Index("ix_processes_process_key_trgm", Process.process_key, postgresql_using="gin", postgresql_ops={"process_key": "gin_trgm_ops"})
+Index("ix_processes_tc_numero_trgm", Process.tc_numero, postgresql_using="gin", postgresql_ops={"tc_numero": "gin_trgm_ops"})
+Index(
+    "ix_processes_interessado_trgm",
+    Process.interessado,
+    postgresql_using="gin",
+    postgresql_ops={"interessado": "gin_trgm_ops"},
+)
+Index("ix_processes_assunto_trgm", Process.assunto, postgresql_using="gin", postgresql_ops={"assunto": "gin_trgm_ops"})
+Index(
+    "ix_processes_procedencia_trgm",
+    Process.procedencia,
+    postgresql_using="gin",
+    postgresql_ops={"procedencia": "gin_trgm_ops"},
+)
+Index(
+    "ix_processes_reparticao_trgm",
+    Process.reparticao,
+    postgresql_using="gin",
+    postgresql_ops={"reparticao": "gin_trgm_ops"},
+)
 Index("ix_fichas_process_id", Ficha.process_id)
 Index("ix_fichas_template_id", Ficha.template_id)
 Index("ix_fichas_indexador", Ficha.indexador)
 Index("ix_fichas_status", Ficha.status)
+Index("ix_fichas_created_at", Ficha.created_at)
+Index("ix_fichas_status_created_at", Ficha.status, Ficha.created_at)
+Index("ix_fichas_template_status", Ficha.template_id, Ficha.status)
+Index("ix_fichas_indexador_trgm", Ficha.indexador, postgresql_using="gin", postgresql_ops={"indexador": "gin_trgm_ops"})

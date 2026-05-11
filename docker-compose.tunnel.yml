@@ -8,14 +8,14 @@ services:
     command:
       [
         "tunnel",
+        "--config",
+        "/etc/cloudflared/config.yml",
+        "--protocol",
+        "http2",
         "--no-autoupdate",
         "run",
-        "--token-file",
-        "/run/secrets/cloudflared_token",
-        "--url",
-        "http://nginx:80",
       ]
     volumes:
-      - ./.secrets/tunnel_token.txt:/run/secrets/cloudflared_token:ro
+      - ./.cloudflared:/etc/cloudflared:ro
     networks:
       - lab

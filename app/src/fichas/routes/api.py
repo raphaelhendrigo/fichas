@@ -13,8 +13,21 @@ from fichas.schemas import FichaOut, ProcessForm, ProcessOut
 from fichas.services.fichas_service import list_fichas
 from fichas.services.processos_service import create_process, get_process, list_processes, update_process
 from fichas.services.templates_service import list_templates
+from fichas.settings import settings
 
 router = APIRouter()
+
+
+def query_int(request: Request, name: str, default: int, minimum: int = 1, maximum: int | None = None) -> int:
+    raw = request.query_params.get(name)
+    try:
+        value = int(raw) if raw not in (None, "") else default
+    except ValueError:
+        value = default
+    value = max(minimum, value)
+    if maximum is not None:
+        value = min(value, maximum)
+    return value
 
 
 @router.get("/processos", response_model=dict[str, Any])
@@ -23,8 +36,8 @@ def api_list_processes(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[object, Depends(get_current_user)],
 ):
-    page = int(request.query_params.get("page", "1"))
-    page_size = int(request.query_params.get("page_size", "20"))
+    page = query_int(request, "page", 1)
+    page_size = query_int(request, "page_size", settings.PAGINATION_PAGE_SIZE, maximum=settings.PAGINATION_MAX_PAGE_SIZE)
     filters = {
         "numero": request.query_params.get("numero"),
         "ano": request.query_params.get("ano"),
@@ -82,8 +95,8 @@ def api_list_fichas(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[object, Depends(get_current_user)],
 ):
-    page = int(request.query_params.get("page", "1"))
-    page_size = int(request.query_params.get("page_size", "20"))
+    page = query_int(request, "page", 1)
+    page_size = query_int(request, "page_size", settings.PAGINATION_PAGE_SIZE, maximum=settings.PAGINATION_MAX_PAGE_SIZE)
     data_inicio = request.query_params.get("data_inicio")
     data_fim = request.query_params.get("data_fim")
     filters = {

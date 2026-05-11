@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import datetime
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -17,7 +18,7 @@ from fichas.storage import get_storage_backend
 class JsonFormatter(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
         payload = {
-            "time": datetime.utcnow().isoformat() + "Z",
+            "time": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
             "level": record.levelname,
             "name": record.name,
             "message": record.getMessage(),
@@ -37,7 +38,15 @@ def setup_logging():
 
 setup_logging()
 
-app = FastAPI(title="Fichas TCM-SP", version="0.1.0")
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    if settings.STORAGE_BACKEND.lower() == "local":
+        get_storage_backend()
+    yield
+
+
+app = FastAPI(title="Fichas TCM-SP", version="0.1.0", lifespan=lifespan)
 
 base_path = settings.APP_BASE_PATH
 app.include_router(web_router, prefix=base_path)
@@ -50,7 +59,6 @@ if static_dir.exists():
     app.mount(static_prefix, StaticFiles(directory=static_dir), name="static")
 
 
-@app.on_event("startup")
-def startup_init() -> None:
-    if settings.STORAGE_BACKEND.lower() == "local":
-        get_storage_backend()
+@app.get("/healthz", include_in_schema=False)
+def healthz() -> dict[str, str]:
+    return {"status": "ok"}
